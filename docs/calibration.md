@@ -158,6 +158,10 @@ Version 1. Every line has `v` (1), `t` (the kind), `ts` (ms) and `run` (a random
 
 **`complaint`**: the red button, from `wording_v` 12, a tap with `side` and `sheet`, then events naming it (`of`) for a `reason` or `withdrawn`. See Wording 12.
 
+**`request`**: from `wording_v` 13, a button on the card that asks for the sheet of this answer (`on` true), or takes the request back (`on` false). See Wording 13.
+
+**`missed`**: from `wording_v` 13, a question always asked may have been due, but what became of the card could not be read (`why`: `outcome`; with `verdict`, `fail`, `rival`, `p`, `drawn`, `always`). Counted in Check Phone.
+
 ## Fit and report
 
 Fit is the machine learning step, in pure Python with no library. It runs in the background, and is enabled from 150 effort ratings and 20 rated days. Nothing is learned until you press Fit, and nothing changes your heatmap until you press Use This Fit on This Profile. DESIGN.md has the formulas. There are two stages:
@@ -422,3 +426,14 @@ From `wording_v` 12, some questions are asked whatever the chance drew, and ever
 - **`skipped_ms`:** milliseconds on screen for each skipped question.
 - **`complaint` events:** a tap with `side` and `sheet`; later events naming it (`of`) give a `reason` (the newest counts) or `withdrawn`. Each tap is joined to its showing's answer (`cid`, `rev_id`) and counted in Check Phone. Nothing scores them.
 - `confused_from`, `interfered_from` and `grouped_with` are not read yet.
+
+### Wording 13
+
+From `wording_v` 13, several words can be named where wording 12 took one, a card in its learning steps is asked about another word after an Again, and a sheet can be asked for on the card.
+
+- **`confused_words`, `interfered_words`:** lists in place of `confused_word`, `interfered_word` and their fields, one entry per word: `word`, `listed`, `from` (`entries`, `space` or `typed`), `type` (its entry's class), `alike` (the classes ticked under that word, the main one first) and `strength` (its pull, 0–100). The answers no longer hold `confused_alike` or `interfered_alike`, nor the prompt a `strength` object. The words a card was taken for are kept only after a real Again (or a Hard admitted as one) with `other`, `taken` 1 or `familiar_taken` 1; the words in the way only with `interfered` 1. The report counts each word's classes.
+- **`taken`**, 0 or 1, after an Again in a card's learning steps: was it taken for another word. Kept only after an Again.
+- **`familiar_taken`**, 1, optional on the first sight's view: another word came to mind. It is named next, as a word taken after an Again or as one in the way after a pass. Left, it is no skip.
+- **`interfered`** also follows a Hard recalled (`recalled` 1), whatever the chance drew. Its "No" moves on in one tap.
+- **`requested`**, per sheet: it was asked for on the card. Its `p` stays the card's chance; such a sheet is not a random draw.
+- **Readings on the word chips** show in romaji as the notes write it, long vowels with a macron.

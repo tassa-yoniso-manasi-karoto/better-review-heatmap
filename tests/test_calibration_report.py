@@ -796,3 +796,13 @@ def test_reasons_count_each_way_two_words_are_alike_from_wording_12():
             tap({"effort": 2, "wrong": ["other", "reading"], "confused": "tone-pair"}),
             tap({"effort": 4, "wrong": ["other"], "confused_alike": ["pair"]})]
     assert report._reasons(taps)["confused"] == {"tone-pair": 2, "pair": 2}
+
+
+def test_reasons_count_how_each_word_taken_is_alike_from_wording_13():
+    from review_heatmap.calibration import report
+    from review_heatmap.calibration.dataset import Tap
+    words = [{"word": "返す", "alike": ["similar-sound", "pair"]}, {"word": "帰る", "alike": ["homophone"]},
+             {"word": "蛙"}]
+    taps = [Tap(None, 3, {"effort": 3, "wrong": ["other"]}, None, None, 0.0, {}, words),
+            Tap(None, 2, {"effort": 2, "wrong": ["other"], "confused_alike": ["pair"]}, None, None, 0.0, {})]
+    assert report._reasons(taps)["confused"] == {"pair": 2, "similar-sound": 1, "homophone": 1}

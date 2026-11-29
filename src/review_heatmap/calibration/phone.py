@@ -30,6 +30,7 @@ SCALES = {
     'survey_load': (1, 5), 'richness': (1, 5), 'fresh': (1, 5),
     'interfered': (0, 1), 'effort_recall': (1, 5), 'effort_reading': (1, 5),
     'timing': (1, 5), 'closeness': (0, 3), 'familiar_prompt': (0, 2), 'recalled': (0, 1),
+    'taken': (0, 1), 'familiar_taken': (1, 1),
 }
 # gained says how much firmer a review left the card: Nothing 0, Kept it alive 1, Firmer 2, and
 # from wording 9 Much firmer 3; fixed, asked with it, whether the review fixed something. Up to
@@ -70,6 +71,15 @@ FAILURE = ('wrong', 'closeness', 'confused', 'confused_alike')
 # The complaint button's reasons (complaint events, wording 12): why the card should not have been
 # shown at that moment.
 COMPLAINTS = ('early', 'late', 'often', 'gave_away', 'not_new_yet', 'else')
+# From wording 13 several words can be named, each with how the two are alike and its pull, in
+# confused_words (a failed card taken for them) and interfered_words (in the way of a card not
+# failed), where wording 12 had one word and its classes among the answers. An Again in a card's
+# learning steps asks whether it was taken for another word (taken, 1 or 0), and a first sight may
+# say another word came to mind (familiar_taken, 1). The owner may ask on the card for the sheet of
+# an answer (requested, and request events); a view always asked that may have been lost because
+# what became of the card couldn't be read is a missed event.
+WORDS_WORDING = 13
+WORDS = ('confused_words', 'interfered_words')
 
 
 class PhoneFiles(NamedTuple):
@@ -106,7 +116,8 @@ def read_files(folder) -> PhoneFiles:
                         if 'card' in event and (not isinstance(event['card'], str)
                                                 or not isinstance(event.get('key'), str)):
                             continue
-                        if event['t'] in ('q', 'a', 'state', 'offer', 'size', 'audio', 'complaint') and 'card' not in event:
+                        if event['t'] in ('q', 'a', 'state', 'offer', 'size', 'audio', 'complaint', 'request',
+                                          'missed') and 'card' not in event:
                             continue
                         if event['t'] == 'prompt' and (
                                 not isinstance(event.get('answers'), dict)
@@ -216,6 +227,32 @@ def _strength(raw, answers: dict) -> dict:
             and isinstance(value, (int, float)) and 0 <= value <= 100} if isinstance(raw, dict) else {}
 
 
+def _words(raw) -> list:
+    """From wording 13, the words named, each as the sheet recorded it: the word, whether its note listed
+    it, where it came from, the class its entry gives, how the two are alike (known classes, in their
+    order, each once) and its pull, 0 to 100. Anything else is left out."""
+    words = []
+    for item in raw if isinstance(raw, list) else ():
+        if not isinstance(item, dict) or not isinstance(item.get('word'), str) or not item['word'].strip():
+            continue
+        word = {'word': item['word'].strip()[:60], 'listed': item.get('listed') is True}
+        if item.get('from') in ('entries', 'space', 'typed'):
+            word['from'] = item['from']
+        if isinstance(item.get('type'), str):
+            word['type'] = item['type']
+        alike = []
+        for name in item.get('alike') if isinstance(item.get('alike'), list) else ():
+            if isinstance(name, str) and name in CONFUSIONS and name not in alike:
+                alike.append(name)
+        if alike:
+            word['alike'] = alike
+        pull = item.get('strength')
+        if not isinstance(pull, bool) and isinstance(pull, (int, float)) and 0 <= pull <= 100:
+            word['strength'] = pull
+        words.append(word)
+    return words
+
+
 def _skipped(raw) -> list:
     return [key for key in raw if isinstance(key, str)
             and (key in SCALES or key in ('wrong', 'confused', 'curve', *GROUPED, *ALIKE))] if isinstance(raw, list) else []
@@ -319,7 +356,7 @@ def merge_phone(phone: PhoneFiles, rows, index) -> PhoneData:
     if not phone.events:
         return PhoneData([], rows, None,
                          {'files': phone.files, 'unresolved': 0, 'ambiguous': 0, 'unshown': 0,
-                          'credit_gap_ms': None, 'credit_answers': 0, 'complaints': 0})
+                          'credit_gap_ms': None, 'credit_answers': 0, 'complaints': 0, 'missed': 0})
     # A different card, or reopening after hiding the reviewer, starts a new
     # presentation. Within it keep the first q: order redraws must not reset time.
     presentations = {}
@@ -349,6 +386,8 @@ def merge_phone(phone: PhoneFiles, rows, index) -> PhoneData:
     ), key=lambda sheet: sheet[:2])
     closed = [at for at, _, _ in sheets]
     unshown = complaints = 0
+    # From wording 13: views always asked that may have been lost, what became of the card unread.
+    missed = sum(1 for event in phone.events if event['t'] == 'missed' and 'card' in event)
     # Under sheets already off the clock, recorded time should match the time from first
     # sight to answer without the sheet: that gap shows whether the credit works.
     credit_gaps = []
@@ -423,12 +462,17 @@ def merge_phone(phone: PhoneFiles, rows, index) -> PhoneData:
         asks = [e for e in window if e['t'] == 'offer' and isinstance(e.get('ask'), list) and e['ask']]
         if sheet_prompts:
             answers, skipped, rt, sheet_ms, sure, pull, lingered = {}, set(), {}, 0, {}, {}, {}
+            named_words = {key: [] for key in WORDS}
             credits = [credit for credit in map(_credit, sheet_prompts) if credit is not None]
             for event in sheet_prompts:
                 cleaned = _prompt(event)
                 answers.update(cleaned['answers'])
                 sure.update(cleaned['confidence'])
                 pull.update(cleaned['strength'])
+                for key in WORDS:
+                    found = _words(event.get(key))
+                    if found:
+                        named_words[key] = found
                 skipped.update(cleaned['skipped'])
                 lingered.update(cleaned['skipped_ms'])
                 if isinstance(event.get('rt_ms'), dict):
@@ -447,10 +491,24 @@ def merge_phone(phone: PhoneFiles, rows, index) -> PhoneData:
                 for key in FAILURE:
                     answers.pop(key, None)
                     skipped.discard(key)
+                # From wording 13, whether an Again in the learning steps was taken for another word,
+                # and the words a failed card was taken for, count after a real Again only.
+                answers.pop('taken', None)
+                skipped.discard('taken')
+                named_words['confused_words'] = []
+            # The words a card was taken for go with "Took it for another word", "Yes" to taken, or
+            # another word that came to mind at a first sight.
+            took = ('other' in answers.get('wrong', ()) or answers.get('taken') == 1
+                    or answers.get('familiar_taken') == 1)
             if 'other' not in answers.get('wrong', ()):
                 for key in ('confused', 'confused_alike'):
                     answers.pop(key, None)
                     skipped.discard(key)
+            if not took:
+                named_words['confused_words'] = []
+            # The words in the way go with their "yes".
+            if answers.get('interfered') != 1:
+                named_words['interfered_words'] = []
             skipped -= answers.keys()
             asked, last = (asks[-1] if asks else {}), sheet_prompts[-1]
             named = _named(answers)
@@ -473,6 +531,8 @@ def merge_phone(phone: PhoneFiles, rows, index) -> PhoneData:
                            'answer_p': chance,
                            'drawn': last.get('drawn') if isinstance(last.get('drawn'), bool) else None,
                            'always': _ids(last.get('always')), 'forced': last.get('forced') is True,
+                           'requested': last.get('requested') is True,
+                           **{key: value for key, value in named_words.items() if value},
                            'admitted_failure': admitted,
                            'situation': asked.get('situation'), 'know_q': last.get('know_q'),
                            'via': last.get('via'), 'why_p': 0, 'rotation_p': 0.5})
@@ -521,4 +581,4 @@ def merge_phone(phone: PhoneFiles, rows, index) -> PhoneData:
                      {'files': phone.files, 'unresolved': len(unresolved),
                       'ambiguous': len(ambiguous), 'unshown': unshown,
                       'credit_gap_ms': round(median(credit_gaps)) if credit_gaps else None,
-                      'credit_answers': len(credit_gaps), 'complaints': complaints})
+                      'credit_answers': len(credit_gaps), 'complaints': complaints, 'missed': missed})

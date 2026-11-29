@@ -72,6 +72,8 @@ class Tap(NamedTuple):
     drift: float  # periods of DRIFT_DAYS since the first rated answer
     # How sure the owner was of each answer, 0 to 100, from wording 6. Recorded, not fitted yet.
     confidence: Dict[str, float] = {}
+    # From wording 13, the words a failed card was taken for, each with how the two are alike.
+    named: List[dict] = []
 
 
 class Sitting(NamedTuple):
@@ -307,7 +309,7 @@ def _taps(prompts: Sequence[dict], kept: Sequence[Answer],
             taps.append(Tap(
                 answer, event["answers"]["effort"], event["answers"], event.get("know_q"),
                 focus.get(index), (answer.rev_id - first) / (DRIFT_DAYS * DAY_MS),
-                event.get("confidence") or {},
+                event.get("confidence") or {}, event.get("confused_words") or [],
             ))
     return taps
 

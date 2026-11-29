@@ -673,6 +673,8 @@ def _reasons(taps: Sequence[Tap]) -> dict:
         for kind in ([tap.answers["confused"]] if "confused" in tap.answers
                      else tap.answers.get("confused_alike", []))
     )
+    # From wording 13 each word taken says on its own how the two are alike: each counted.
+    alike.update(kind for tap in failed for word in tap.named for kind in word.get("alike", []))
     return {"ratings": len(failed), "reasons": reasons, "confused": dict(alike.most_common())}
 
 

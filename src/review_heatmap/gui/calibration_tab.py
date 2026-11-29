@@ -307,7 +307,8 @@ def _sheet_lines(data) -> list:
     ]
     unshown = data.diagnostics.get("unshown", 0)
     complaints = [event for event in data.events if event["t"] == "complaint"]
-    if not sheets and not unshown and not complaints:
+    missed = data.diagnostics.get("missed", 0)
+    if not sheets and not unshown and not complaints and not missed:
         return []
     rated = sum("effort" in event["answers"] for event in sheets)
     lines = [f"Cards asked about: {len(sheets)} shown, {rated} rated on effort, "
@@ -338,6 +339,14 @@ def _sheet_lines(data) -> list:
         lines.append(f"Complaints about a card shown then: {len(complaints) - withdrawn}"
                      + (f", {withdrawn} taken back" if withdrawn else "")
                      + "".join(f", {reason} {count}" for reason, count in reasons.most_common()))
+    # From wording 13: questions always asked that may have been lost, the answer unread.
+    if missed:
+        lines.append(f"Questions always asked that may have been lost: {missed}, "
+                     "what became of the card could not be read")
+    # From wording 13: sheets the owner asked for on the card.
+    requested = sum(event.get("requested") is True for event in sheets)
+    if requested:
+        lines.append(f"Sheets asked for on the card: {requested}")
     return lines
 
 

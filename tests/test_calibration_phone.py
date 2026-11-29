@@ -30,7 +30,7 @@ def test_no_files_changes_nothing(tmp_path):
     assert data.rows == [row()]
     assert data.earliest_ms is None
     assert data.diagnostics == dict(files=0, unresolved=0, ambiguous=0, unshown=0,
-                                    credit_gap_ms=None, credit_answers=0, complaints=0)
+                                    credit_gap_ms=None, credit_answers=0, complaints=0, missed=0)
 
 
 def test_files_are_deduped_and_damaged_lines_ignored(tmp_path):
@@ -53,7 +53,7 @@ def test_ambiguous_and_unresolved_keys_are_dropped_and_counted():
     data = merge([event('q', 80_000, 'same'), event('a', 90_000, 'same'), event('q', 95_000, 'x&y')])
     assert not data.events
     assert data.diagnostics == dict(files=1, ambiguous=1, unresolved=1, unshown=0,
-                                    credit_gap_ms=None, credit_answers=0, complaints=0)
+                                    credit_gap_ms=None, credit_answers=0, complaints=0, missed=0)
 
 
 def test_first_question_and_answer_survive_redraws():
@@ -730,3 +730,74 @@ def test_check_phone_reports_the_complaints(addon_modules):
     data = merge([event('q', 90_000), first, event('complaint', 93_000, of=first['id'], reason='early'),
                   second, event('complaint', 93_500, of=second['id'], withdrawn=True), event('a', 95_000)], [row()])
     assert _sheet_lines(data)[-1] == 'Complaints about a card shown then: 1, 1 taken back, early 1'
+
+
+def wording_13(answers, **fields):
+    fields.setdefault('wording_v', 13)
+    return wording_12(answers, **fields)
+
+
+def test_wording_13_keeps_several_words_each_with_its_classes_and_pull():
+    words = [{'word': '返す', 'listed': True, 'from': 'entries', 'type': 'similar-sound',
+              'alike': ['similar-sound', 'pair', 'similar-sound', 'made-up'], 'strength': 60},
+             {'word': ' 帰る ', 'listed': False, 'from': 'typed', 'strength': 101},
+             {'word': ''}, 'bad', {'listed': True}]
+    prompt = wording_13({'wrong': ['other'], 'closeness': 2}, skipped=[], confused_words=words)
+    assert prompt['confused_words'] == [
+        {'word': '返す', 'listed': True, 'from': 'entries', 'type': 'similar-sound',
+         'alike': ['similar-sound', 'pair'], 'strength': 60},
+        {'word': '帰る', 'listed': False, 'from': 'typed'}]
+    assert prompt['answers'] == {'wrong': ['other'], 'closeness': 2} and prompt['strength'] == {}
+    # Without "Took it for another word", or after a pass, no word taken.
+    assert 'confused_words' not in wording_13({'wrong': ['blank']}, skipped=[], confused_words=words)
+    assert 'confused_words' not in wording_13({'wrong': ['other']}, ease=3, skipped=[], confused_words=words)
+    # The words in the way go with their "yes".
+    crossed = wording_13({'interfered': 1}, ease=3, skipped=[], interfered_words=words[:1])
+    assert crossed['interfered_words'][0]['word'] == '返す' and crossed['answers'] == {'interfered': 1}
+    assert 'interfered_words' not in wording_13({'interfered': 0}, ease=3, skipped=[], interfered_words=words[:1])
+
+
+@pytest.mark.parametrize('ease,kept', [(1, True), (3, False)])
+def test_an_again_in_the_learning_steps_says_whether_another_word_was_taken(ease, kept):
+    words = [{'word': '帰る', 'listed': False, 'from': 'typed', 'alike': ['homophone']}]
+    prompt = wording_13({'taken': 1}, ease=ease, skipped=[], confused_words=words)
+    assert prompt['answers'] == ({'taken': 1} if kept else {})
+    assert ('confused_words' in prompt) is kept
+    assert wording_13({'taken': 0}, skipped=[])['answers'] == {'taken': 0}
+    assert wording_13({'taken': 2}, skipped=[])['answers'] == {}
+
+
+def test_another_word_at_a_first_sight_is_named_as_taken_or_in_the_way():
+    words = [{'word': '中学生', 'listed': True, 'from': 'entries', 'alike': ['similar-meaning']}]
+    failed = wording_13({'familiar': 3, 'familiar_taken': 1}, skipped=[], confused_words=words)
+    assert failed['answers'] == {'familiar': 3, 'familiar_taken': 1} and failed['confused_words'][0]['word'] == '中学生'
+    passed = wording_13({'familiar': 3, 'familiar_taken': 1, 'interfered': 1}, ease=3, skipped=[], interfered_words=words)
+    assert 'confused_words' not in passed and passed['interfered_words'][0]['word'] == '中学生'
+    assert wording_13({'familiar_taken': 0}, ease=3, skipped=[])['answers'] == {}
+
+
+def test_a_sheet_asked_for_on_the_card_says_so_and_views_lost_are_counted():
+    asked = wording_13({'effort_recall': 2}, ease=3, skipped=[], p=.26, drawn=True, requested=True)
+    assert (asked['answer_p'], asked['drawn'], asked['requested'], asked['forced']) == (.26, True, True, False)
+    assert wording_13({'effort_recall': 2}, ease=3, skipped=[])['requested'] is False
+    data = merge([event('q', 90_000), event('a', 95_000), event('request', 94_000, on=True, side='a'),
+                  event('missed', 101_000, why='outcome', fail=True)], [row()])
+    assert data.diagnostics['missed'] == 1
+    assert merge([event('q', 90_000)], [row()]).diagnostics['missed'] == 0
+
+
+def test_requests_and_views_lost_without_their_card_are_dropped(tmp_path):
+    lines = [dict(v=1, id='loose', t='missed', ts=92_000), dict(v=1, id='loose-ask', t='request', ts=92_100),
+             event('missed', 92_500)]
+    (tmp_path / '_brh_cal_a.txt').write_text('\n'.join(map(json.dumps, lines)), encoding='utf-8')
+    assert [e['id'] for e in read_files(tmp_path).events] == ['missed-92500']
+
+
+def test_check_phone_reports_views_lost_and_sheets_asked_for(addon_modules):
+    from review_heatmap.gui.calibration_tab import _sheet_lines
+    data = merge([event('q', 90_000), event('a', 95_000),
+                  sheet(95_001, 100_800, answers={'effort_recall': 2}, wording_v=13, requested=True),
+                  event('missed', 101_000, why='outcome')], [row()])
+    lines = _sheet_lines(data)
+    assert 'Questions always asked that may have been lost: 1, what became of the card could not be read' in lines
+    assert lines[-1] == 'Sheets asked for on the card: 1'
