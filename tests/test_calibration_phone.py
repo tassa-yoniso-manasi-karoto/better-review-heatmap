@@ -801,3 +801,35 @@ def test_check_phone_reports_views_lost_and_sheets_asked_for(addon_modules):
     lines = _sheet_lines(data)
     assert 'Questions always asked that may have been lost: 1, what became of the card could not be read' in lines
     assert lines[-1] == 'Sheets asked for on the card: 1'
+
+
+def wording_14(answers, **fields):
+    fields.setdefault('wording_v', 14)
+    return wording_12(answers, **fields)
+
+
+def test_wording_14_keeps_an_answer_that_also_fit_the_prompt_in_its_place():
+    assert wording_14({'wrong': ['unfocused', 'fits', 'prompt'], 'closeness': 2}, skipped=[])['answers'] == {
+        'wrong': ['prompt', 'fits', 'unfocused'], 'closeness': 2}
+    # An earlier sheet never offered it, and is read as it was.
+    assert wording_13({'wrong': ['blank'], 'closeness': 0}, skipped=[])['answers']['wrong'] == ['blank']
+
+
+def test_a_sheet_whose_chance_was_shut_by_the_daily_cap_says_so():
+    capped = wording_14({'wrong': ['blank'], 'closeness': 0}, skipped=[], p=.26, drawn=False, capped=True,
+                        always=['wrong', 'closeness'])
+    assert (capped['answer_p'], capped['drawn'], capped['capped']) == (.26, False, True)
+    assert wording_14({'effort_recall': 2}, ease=3, skipped=[], p=.26, drawn=True)['capped'] is False
+    assert wording_13({'effort_recall': 2}, ease=3, skipped=[])['capped'] is False
+
+
+def test_what_comes_with_nothing_asked_does_not_disturb_the_sheet():
+    # A hint opened on the front rides on the answer side's event; a related word played from the
+    # card's table is an audio event of its own kind.
+    data = merge([event('q', 90_000), event('a', 95_000, hint=True),
+                  event('audio', 96_000, kind='rival', word='返す', entry='user-homophone'),
+                  sheet(95_001, 100_800, answers={'effort_recall': 2}, wording_v=14, skipped=[])], [row()])
+    prompt, = (e for e in data.events if e['t'] == 'prompt')
+    assert prompt['answers']['effort_recall'] == 2 and prompt['wording_v'] == 14
+    assert data.diagnostics['unresolved'] == 0
+

@@ -43,8 +43,10 @@ GAINED_WORDING_8 = {0: 0, 0.5: 0.5, 1: 1, 1.5: 1.5, 4: 2, 4.5: 3}
 # What went wrong on a failed card: any number of these, kept in this order. From wording 12 'form'
 # (the reading, tone, pitch or spelling) is two reasons, 'reading' and 'pitch' (pitch or tone), and
 # 'prompt' (the front's prompt not understood) and 'unfocused' are new; 'form' stays on earlier sheets.
-REASONS = ('blank', 'other', 'form', 'reading', 'pitch', 'sense', 'misread', 'prompt', 'unfocused',
-           'purpose', 'else')
+# From wording 14 'fits': the answer given was right for the prompt too, on the card types that
+# offer it. The prompt is at fault there, not the memory.
+REASONS = ('blank', 'other', 'form', 'reading', 'pitch', 'sense', 'misread', 'prompt', 'fits',
+           'unfocused', 'purpose', 'else')
 # From wording 10, on a card not failed: whether another word got in the way (interfered, 1 with
 # the word in interfered_word, 0 for No). After a word named there or as the one a failed card was
 # taken for, how strong its pull was, 0 to 100 (strength, by question).
@@ -80,6 +82,12 @@ COMPLAINTS = ('early', 'late', 'often', 'gave_away', 'not_new_yet', 'else')
 # what became of the card couldn't be read is a missed event.
 WORDS_WORDING = 13
 WORDS = ('confused_words', 'interfered_words')
+# From wording 14 a sheet says when a daily cap had shut the chance of drawing it (capped): the
+# chance it carries is then not the one that applied. Freshness is asked on every sheet drawn for a
+# card last seen on an earlier study day, and no longer by turns. Two things come with nothing
+# asked: an answer side's event says a hint was opened on the front (hint), and an audio event of
+# kind 'rival' records a related word played from the card's table (word, entry).
+CAPPED_WORDING = 14
 
 
 class PhoneFiles(NamedTuple):
@@ -532,6 +540,7 @@ def merge_phone(phone: PhoneFiles, rows, index) -> PhoneData:
                            'drawn': last.get('drawn') if isinstance(last.get('drawn'), bool) else None,
                            'always': _ids(last.get('always')), 'forced': last.get('forced') is True,
                            'requested': last.get('requested') is True,
+                           'capped': last.get('capped') is True,
                            **{key: value for key, value in named_words.items() if value},
                            'admitted_failure': admitted,
                            'situation': asked.get('situation'), 'know_q': last.get('know_q'),

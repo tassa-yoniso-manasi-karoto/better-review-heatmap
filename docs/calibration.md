@@ -437,3 +437,14 @@ From `wording_v` 13, several words can be named where wording 12 took one, a car
 - **`interfered`** also follows a Hard recalled (`recalled` 1), whatever the chance drew. Its "No" moves on in one tap.
 - **`requested`**, per sheet: it was asked for on the card. Its `p` stays the card's chance; such a sheet is not a random draw.
 - **Readings on the word chips** show in romaji as the notes write it, long vowels with a macron.
+
+### Wording 14
+
+From `wording_v` 14 no question is new. One reason is added, one question comes more often, and three things are recorded with nothing asked.
+
+- **`fits`**, among the reasons of `wrong`, on the card types that offer it: the answer given was right for the prompt too. The prompt is at fault there, not the memory. It keeps its place in the list, after `prompt`.
+- **`fresh`** is asked on every sheet drawn for a card last seen on an earlier study day. Up to wording 13 it took turns with `gained` and `know`, so it never came beside them.
+- **An earlier day** is told by the study day, not by 24 hours: a card failed in the evening and seen again the next morning is asked whether it came at the right moment (`timing`).
+- **`capped`**, per sheet: a daily cap had shut the chance of drawing it. Its `p` is then not the chance that applied.
+- **`hint`**, on an answer side's event: a hint was opened on the front. Only that it was opened.
+- **An `audio` event of kind `rival`:** a related word was played from the card's table, with `word` and `entry` (its entry's type).
